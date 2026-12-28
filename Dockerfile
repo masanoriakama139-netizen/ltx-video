@@ -75,10 +75,11 @@ RUN cd /comfyui && \
     git -C custom_nodes/ComfyUI-LTXVideo checkout "${LTXVIDEO_COMMIT}" && \
     git clone https://github.com/Fannovel16/comfyui_controlnet_aux.git custom_nodes/comfyui_controlnet_aux && \
     git -C custom_nodes/comfyui_controlnet_aux checkout "${CONTROLNET_AUX_COMMIT}" && \
-    pip install --no-cache-dir onnxruntime opencv-python-headless \
-        "colour-science>=0.4.4" "huggingface_hub>=0.25.2" \
-        scikit-image shapely && \
-    python3 -c "import cv2, yaml, onnxruntime, colour; print('extractor deps OK')"
+    pip install --no-cache-dir \
+        -r custom_nodes/ComfyUI-LTXVideo/requirements.txt \
+        -r custom_nodes/comfyui_controlnet_aux/requirements.txt \
+        onnxruntime opencv-python-headless shapely && \
+    python3 -c "import cv2, yaml, onnxruntime, colour, matplotlib, skimage, shapely; print('extractor deps OK')"
 
 # 登録確認: grep ではなく、実際に ComfyUI を CPU で起動して
 # /object_info に必要ノードが全部あるか確認する。GPU なしで動く。
@@ -127,6 +128,9 @@ missing = [n for n in need if n not in info]
 if missing:
     print(out[-8000:])
     sys.exit(f"missing nodes: {missing}")
+if "IMPORT FAILED" in out or "Failed to import" in out:
+    print(out[-8000:])
+    sys.exit("node pack import failed during registration check")
 print("node registration OK:", ", ".join(need))
 PYEOF
 RUN cd /comfyui && \
