@@ -1,5 +1,12 @@
 # LTX-2.3 エロ焼き込み版（10Eros v1.2）で短い動画を修正する機械のレシピ。
 # Wan / MiniMax H3 / Qwen 画像の機械とは別物。そちらは触らない。
+# 2026-12-28 修正版: 組み立て #5 で LTXAddVideoICLoRAGuide が
+# missing_node_type になった件の直し。原因は LTXVideo ノード集の依存
+# （colour-science 等）を入れていなかったため、部品集ごと読み込みに失敗し、
+# ノードが1つも登録されなかったこと（grep 確認では分からなかった）。
+# この版では依存を入れ、ノード集をコミット固定し、組み立て時に実際に
+# ComfyUI を起動して /object_info で必要ノードの登録を確認する。
+# 無ければ組み立てを失敗させる（壊れた機械を作らない）。
 # 2026-12-28 追加: 公式 IC-LoRA Union を正しく使うための取り出し部品を足した版。
 # 元動画から姿勢・輪郭・奥行きだけを取り出して動きを写し、見た目は
 # 指示どおり 10Eros v1.2 で作り直す。edit-anything/Dockerfile との差分は
@@ -56,32 +63,76 @@ FROM runpod/worker-comfyui:5.10.0-base
 # 公式の LTXVideo ノード集を入れて、必要なノードがあるか確認する。
 # 失敗したら組み立て自体を失敗させる。
 ARG COMFYUI_VERSION=v0.43.1
+# ノード集はコミット固定（2026-12-28 時点の master / main 先頭）。
+# 版が勝手に進んで壊れるのを防ぐ。
+ARG LTXVIDEO_COMMIT=ced6bad92b82f90028e1e1fd5a37527302550fc5
+ARG CONTROLNET_AUX_COMMIT=31f5a0558a8453ba1305d5fc10b4f75ed8f82b7c
 RUN cd /comfyui && \
     git fetch --tags --depth 1 origin "refs/tags/${COMFYUI_VERSION}:refs/tags/${COMFYUI_VERSION}" && \
     git checkout "${COMFYUI_VERSION}" && \
     pip install --no-cache-dir -r requirements.txt && \
-    git clone --depth 1 https://github.com/Lightricks/ComfyUI-LTXVideo.git custom_nodes/ComfyUI-LTXVideo && \
-    git clone --depth 1 https://github.com/Fannovel16/comfyui_controlnet_aux.git custom_nodes/comfyui_controlnet_aux && \
-    pip install --no-cache-dir onnxruntime opencv-python-headless && \
-    python3 -c "import cv2, yaml, onnxruntime; print('extractor deps OK')" && \
-    grep -rq "class LTXAVTextEncoderLoader" comfy_extras/ && \
-    grep -rq "LTXVAddGuide" comfy_extras/ && \
-    grep -rq "LTXICLoRALoaderModelOnly" custom_nodes/ComfyUI-LTXVideo/ && \
-    grep -rq "LTXAddVideoICLoRAGuide" custom_nodes/ComfyUI-LTXVideo/ && \
-    grep -rq "class LTXVCropGuides" comfy_extras/ && \
-    grep -rq "class EmptyLTXVLatentVideo" comfy_extras/ && \
-    grep -rq "class LTXVConditioning" comfy_extras/ && \
-    grep -rq "LTXVImgToVideoConditionOnly" custom_nodes/ComfyUI-LTXVideo/ && \
-    grep -rq "class LoadMoGeModel" comfy_extras/ && \
-    grep -rq "class MoGeInference" comfy_extras/ && \
-    grep -rq "class MoGeRender" comfy_extras/ && \
-    grep -rq "class ManualSigmas" comfy_extras/ && \
-    grep -rq '"DWPreprocessor"' custom_nodes/comfyui_controlnet_aux/node_wrappers/ && \
-    grep -rq '"CannyEdgePreprocessor"' custom_nodes/comfyui_controlnet_aux/node_wrappers/ && \
+    git clone https://github.com/Lightricks/ComfyUI-LTXVideo.git custom_nodes/ComfyUI-LTXVideo && \
+    git -C custom_nodes/ComfyUI-LTXVideo checkout "${LTXVIDEO_COMMIT}" && \
+    git clone https://github.com/Fannovel16/comfyui_controlnet_aux.git custom_nodes/comfyui_controlnet_aux && \
+    git -C custom_nodes/comfyui_controlnet_aux checkout "${CONTROLNET_AUX_COMMIT}" && \
+    pip install --no-cache-dir onnxruntime opencv-python-headless \
+        "colour-science>=0.4.4" "huggingface_hub>=0.25.2" && \
+    python3 -c "import cv2, yaml, onnxruntime, colour; print('extractor deps OK')"
+
+# 登録確認: grep ではなく、実際に ComfyUI を CPU で起動して
+# /object_info に必要ノードが全部あるか確認する。GPU なしで動く。
+# 1つでも無ければ組み立てを失敗させる（モデルを落とす前に分かる）。
+# LTXVideo ノード集は __init__.py が hdr_nodes（colour 必須）等を
+# 一括 import するため、依存が1つ欠けると集ごと無効になる。
+# comfyui_controlnet_aux はノードごとに読み込むため、DW/Canny だけ確認する。
+RUN cd /comfyui && python3 - <<'PYEOF'
+import json, subprocess, sys, time, urllib.request
+
+need = [
+    "LTXAddVideoICLoRAGuide", "LTXICLoRALoaderModelOnly",
+    "LTXVImgToVideoConditionOnly", "DWPreprocessor",
+    "CannyEdgePreprocessor", "LoadMoGeModel", "MoGeInference",
+    "MoGeRender", "LTXAVTextEncoderLoader", "LTXVAddGuide",
+    "LTXVCropGuides", "EmptyLTXVLatentVideo", "LTXVConditioning",
+    "ManualSigmas",
+]
+proc = subprocess.Popen(
+    [sys.executable, "main.py", "--cpu", "--disable-auto-launch",
+     "--listen", "127.0.0.1", "--port", "8189"],
+    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+info = None
+deadline = time.time() + 600
+while time.time() < deadline:
+    if proc.poll() is not None:
+        break
+    try:
+        with urllib.request.urlopen(
+                "http://127.0.0.1:8189/object_info", timeout=10) as r:
+            info = json.load(r)
+        break
+    except Exception:
+        time.sleep(5)
+out = ""
+try:
+    proc.terminate()
+    out, _ = proc.communicate(timeout=30)
+except Exception:
+    proc.kill()
+    out, _ = proc.communicate()
+if info is None:
+    print(out[-8000:])
+    sys.exit("ComfyUI did not start for node registration check")
+missing = [n for n in need if n not in info]
+if missing:
+    print(out[-8000:])
+    sys.exit(f"missing nodes: {missing}")
+print("node registration OK:", ", ".join(need))
+PYEOF
+RUN cd /comfyui && \
     rm -rf .git custom_nodes/ComfyUI-LTXVideo/.git custom_nodes/comfyui_controlnet_aux/.git && \
     find /comfyui -type d -name __pycache__ -prune -exec rm -rf {} + && \
     rm -rf /root/.cache /var/lib/apt/lists/* /tmp/* && \
-    echo "ComfyUI ${COMFYUI_VERSION} / LTX-2.3 nodes OK"
+    echo "ComfyUI ${COMFYUI_VERSION} / LTX-2.3 nodes registered OK"
 
 # 本体と部品を焼き込む。匿名ダウンロード前提（トークンは使わない）。
 # 落とした後に大きさの範囲を照合し、途中で切れたら失敗させる。
