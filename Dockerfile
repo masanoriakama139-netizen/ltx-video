@@ -76,7 +76,8 @@ RUN cd /comfyui && \
     git clone https://github.com/Fannovel16/comfyui_controlnet_aux.git custom_nodes/comfyui_controlnet_aux && \
     git -C custom_nodes/comfyui_controlnet_aux checkout "${CONTROLNET_AUX_COMMIT}" && \
     pip install --no-cache-dir onnxruntime opencv-python-headless \
-        "colour-science>=0.4.4" "huggingface_hub>=0.25.2" && \
+        "colour-science>=0.4.4" "huggingface_hub>=0.25.2" \
+        scikit-image shapely && \
     python3 -c "import cv2, yaml, onnxruntime, colour; print('extractor deps OK')"
 
 # 登録確認: grep ではなく、実際に ComfyUI を CPU で起動して
