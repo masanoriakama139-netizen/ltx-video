@@ -1,9 +1,13 @@
 # LTX-2.3 エロ焼き込み版（10Eros v1.2）で短い動画を修正する機械のレシピ。
 # Wan / MiniMax H3 / Qwen 画像の機械とは別物。そちらは触らない。
-# 2026-12-28 追加: Edit Anything v1.1（動画修正専用ローラ）を足した版。
-# 既存 Dockerfile との差分は、この見出しと下の「Edit Anything」2か所だけ。
+# 2026-12-28 追加: 公式 IC-LoRA Union を正しく使うための取り出し部品を足した版。
+# 元動画から姿勢・輪郭・奥行きだけを取り出して動きを写し、見た目は
+# 指示どおり 10Eros v1.2 で作り直す。edit-anything/Dockerfile との差分は
+# この見出し、ノード追加の RUN、最後の取り出し部品ダウンロードの3か所。
+# Edit Anything は残す（アプリでは重ねない。短く切っての確認や戻し用に、
+# 組み立て直しなしで使える状態を保つ。容量は下記のとおり収まる）。
 #
-# 入れるもの（合計約50.5GB）:
+# 入れるもの（合計約51.7GB）:
 # - 本体: 10Eros_v1.2_fp8mixed_learned.safetensors（約34GB、VAE込みの全部入り）
 #   TenStrip/LTX2.3-10Eros。LTX-2.3 のエロ焼き込み版（常時オン、切り替えなし）。
 #   v1.4 以降は蒸留との組み合わせで露骨な動きが弱くなったと作者が書いているため、
@@ -13,8 +17,24 @@
 # - 速くする部品: ltx-2.3-22b-distilled-lora-1.1_fro90_ceil72_condsafe.safetensors
 #   （約0.66GB）TenStrip/LTX2.3_Distilled_Lora_1.1_Experiments。
 #   作者が「大きい蒸留ローラは本体の効きを害する、condsafe を使え」としている版。
-# - 動画修正の部品: ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors（約0.65GB）
-#   Lightricks 公式。姿勢・輪郭・奥行きを借りる修正用（今回は使わないが残す）。
+# - 動画修正の部品: ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors
+#   （654,465,352バイト）Lightricks 公式。姿勢・輪郭・奥行きを借りる修正用。
+#   今回これを正規の使い方（専用読み込みノード＋取り出した絵を guide に渡す）で使う。
+# - 取り出し部品（新規、合計約1.02GB）:
+#   * 姿勢: DWPose（comfyui_controlnet_aux の DWPreprocessor）。
+#     yolox_l.torchscript.pt（217,697,649バイト、hr16/yolox-onnx）と
+#     dw-ll_ucoco_384_bs5.torchscript.pt（135,059,124バイト、
+#     hr16/DWPose-TorchScript-BatchSize5）。どちらも TorchScript 版で
+#     GPU 上の PyTorch で動く（公式ワークフローの yolox_l.onnx と同じ
+#     モデルの形式違い。onnx 版は onnxruntime の GPU 版が CUDA と合わないと
+#     CPU に落ちて遅くなるため避ける）。
+#   * 輪郭: CannyEdgePreprocessor（同じノード集、モデルファイルなし）。
+#   * 奥行き: ComfyUI 標準の MoGe ノード（LoadMoGeModel / MoGeInference /
+#     MoGeRender）＋ moge_2_vitl_normal_fp16.safetensors
+#     （661,859,924バイト、Comfy-Org/MoGe、models/geometry_estimation/）。
+#     ComfyUI 公式テンプレートの奥行き取り出しと同じ組み合わせ。
+#     Lightricks 公式ワークフローの VideoDepthAnything 方式は専用ノード集と
+#     依存が増えるため入れない（NOTES.md 参照）。
 # - Edit Anything: edit_anything_v1.1_r256.safetensors（約2.47GB、rank 256）
 #   Alissonerdx/EditAnything（Apache-2.0）。LTX-2.3 向け、参考画像なしで
 #   元動画＋指示文だけで直す版（Add / Remove / Replace / Style）。
@@ -23,11 +43,11 @@
 #   workflows/ltx23_edit_anything_v1.1.json）も通常のローラ読み＋
 #   guide 方式。LTX-2.5 向け v2 は本体が違うので入れない。
 #
-# 注意: 入手先が鍵付き（gated）かどうかは未確定。公開で落とせるという報告と、
-# トークンが要るという報告の両方がある。匿名で落とせなければ組み立てが
-# ここで失敗する（壊れた機械はできない）。その場合は鏡（ミラー）か
-# 別版（ChrisColeTech の uncensored v1.4 分割版など）を検討する。
-# 正確なバイト数が確認できていないため、大きさの範囲で照合する。
+# 取り出し部品3ファイルは 2026-12-28 に匿名 HEAD で入手可・正確なバイト数を
+# 確認済み。ダウンロード後に正確なバイト数と SHA-256 を照合し、違えば失敗させる。
+# DWPose の2ファイルはノード集が実行時に探す場所
+# （custom_nodes/comfyui_controlnet_aux/ckpts/<配布リポジトリ名>/）へ焼き込むので、
+# 実行時の自動ダウンロードは起きない。
 
 FROM runpod/worker-comfyui:5.10.0-base
 
@@ -41,6 +61,9 @@ RUN cd /comfyui && \
     git checkout "${COMFYUI_VERSION}" && \
     pip install --no-cache-dir -r requirements.txt && \
     git clone --depth 1 https://github.com/Lightricks/ComfyUI-LTXVideo.git custom_nodes/ComfyUI-LTXVideo && \
+    git clone --depth 1 https://github.com/Fannovel16/comfyui_controlnet_aux.git custom_nodes/comfyui_controlnet_aux && \
+    pip install --no-cache-dir onnxruntime && \
+    python3 -c "import cv2, yaml, onnxruntime; print('extractor deps OK')" && \
     grep -rq "class LTXAVTextEncoderLoader" comfy_extras/ && \
     grep -rq "LTXVAddGuide" comfy_extras/ && \
     grep -rq "LTXICLoRALoaderModelOnly" custom_nodes/ComfyUI-LTXVideo/ && \
@@ -48,7 +71,14 @@ RUN cd /comfyui && \
     grep -rq "class LTXVCropGuides" comfy_extras/ && \
     grep -rq "class EmptyLTXVLatentVideo" comfy_extras/ && \
     grep -rq "class LTXVConditioning" comfy_extras/ && \
-    rm -rf .git custom_nodes/ComfyUI-LTXVideo/.git && \
+    grep -rq "LTXVImgToVideoConditionOnly" custom_nodes/ComfyUI-LTXVideo/ && \
+    grep -rq "class LoadMoGeModel" comfy_extras/ && \
+    grep -rq "class MoGeInference" comfy_extras/ && \
+    grep -rq "class MoGeRender" comfy_extras/ && \
+    grep -rq "class ManualSigmas" comfy_extras/ && \
+    grep -rq '"DWPreprocessor"' custom_nodes/comfyui_controlnet_aux/node_wrappers/ && \
+    grep -rq '"CannyEdgePreprocessor"' custom_nodes/comfyui_controlnet_aux/node_wrappers/ && \
+    rm -rf .git custom_nodes/ComfyUI-LTXVideo/.git custom_nodes/comfyui_controlnet_aux/.git && \
     find /comfyui -type d -name __pycache__ -prune -exec rm -rf {} + && \
     rm -rf /root/.cache /var/lib/apt/lists/* /tmp/* && \
     echo "ComfyUI ${COMFYUI_VERSION} / LTX-2.3 nodes OK"
@@ -85,4 +115,28 @@ RUN mkdir -p /comfyui/models/checkpoints /comfyui/models/text_encoders /comfyui/
     echo "edit anything bytes: $size" && \
     test "$size" -eq 2617380088 && \
     echo "29c03f00148e3d0651c4585aa873458934ccf163014b819e7aa960c5f460edc8  edit_anything_v1.1_r256.safetensors" | sha256sum -c - && \
-    ls -lh /comfyui/models/checkpoints /comfyui/models/text_encoders /comfyui/models/loras
+    mkdir -p /comfyui/models/geometry_estimation \
+        /comfyui/custom_nodes/comfyui_controlnet_aux/ckpts/hr16/yolox-onnx \
+        /comfyui/custom_nodes/comfyui_controlnet_aux/ckpts/hr16/DWPose-TorchScript-BatchSize5 && \
+    cd /comfyui/models/geometry_estimation && \
+    wget -q -O moge_2_vitl_normal_fp16.safetensors \
+        https://huggingface.co/Comfy-Org/MoGe/resolve/main/geometry_estimation/moge_2_vitl_normal_fp16.safetensors && \
+    size=$(stat -c%s moge_2_vitl_normal_fp16.safetensors) && \
+    echo "moge bytes: $size" && \
+    test "$size" -eq 661859924 && \
+    echo "cb1a692d03235671e959e81360d7b4d9f44aefadb1f852d6ca6aa17799d5e31f  moge_2_vitl_normal_fp16.safetensors" | sha256sum -c - && \
+    cd /comfyui/custom_nodes/comfyui_controlnet_aux/ckpts/hr16/yolox-onnx && \
+    wget -q -O yolox_l.torchscript.pt \
+        https://huggingface.co/hr16/yolox-onnx/resolve/main/yolox_l.torchscript.pt && \
+    size=$(stat -c%s yolox_l.torchscript.pt) && \
+    echo "yolox bytes: $size" && \
+    test "$size" -eq 217697649 && \
+    echo "80bc14b13c260c24b3014cd42c02994bf52296ab8fa2d80a60b6afe08c93ef42  yolox_l.torchscript.pt" | sha256sum -c - && \
+    cd /comfyui/custom_nodes/comfyui_controlnet_aux/ckpts/hr16/DWPose-TorchScript-BatchSize5 && \
+    wget -q -O dw-ll_ucoco_384_bs5.torchscript.pt \
+        https://huggingface.co/hr16/DWPose-TorchScript-BatchSize5/resolve/main/dw-ll_ucoco_384_bs5.torchscript.pt && \
+    size=$(stat -c%s dw-ll_ucoco_384_bs5.torchscript.pt) && \
+    echo "dwpose bytes: $size" && \
+    test "$size" -eq 135059124 && \
+    echo "d86a0b2b59fddc0901a7076e9f59c9f8602602133ed72511c693fd11eea23d91  dw-ll_ucoco_384_bs5.torchscript.pt" | sha256sum -c - && \
+    ls -lh /comfyui/models/checkpoints /comfyui/models/text_encoders /comfyui/models/loras /comfyui/models/geometry_estimation
