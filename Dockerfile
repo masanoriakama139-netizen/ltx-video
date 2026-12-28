@@ -62,7 +62,7 @@ RUN cd /comfyui && \
     pip install --no-cache-dir -r requirements.txt && \
     git clone --depth 1 https://github.com/Lightricks/ComfyUI-LTXVideo.git custom_nodes/ComfyUI-LTXVideo && \
     git clone --depth 1 https://github.com/Fannovel16/comfyui_controlnet_aux.git custom_nodes/comfyui_controlnet_aux && \
-    pip install --no-cache-dir onnxruntime && \
+    pip install --no-cache-dir onnxruntime opencv-python-headless && \
     python3 -c "import cv2, yaml, onnxruntime; print('extractor deps OK')" && \
     grep -rq "class LTXAVTextEncoderLoader" comfy_extras/ && \
     grep -rq "LTXVAddGuide" comfy_extras/ && \
