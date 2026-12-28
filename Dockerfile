@@ -83,6 +83,6 @@ RUN mkdir -p /comfyui/models/checkpoints /comfyui/models/text_encoders /comfyui/
         https://huggingface.co/Alissonerdx/EditAnything/resolve/main/edit_anything_v1.1_r256.safetensors && \
     size=$(stat -c%s edit_anything_v1.1_r256.safetensors) && \
     echo "edit anything bytes: $size" && \
-    test "$size" -gt 2300000000 && test "$size" -lt 2600000000 && \
-    sha256sum edit_anything_v1.1_r256.safetensors && \
+    test "$size" -eq 2617380088 && \
+    echo "29c03f00148e3d0651c4585aa873458934ccf163014b819e7aa960c5f460edc8  edit_anything_v1.1_r256.safetensors" | sha256sum -c - && \
     ls -lh /comfyui/models/checkpoints /comfyui/models/text_encoders /comfyui/models/loras
