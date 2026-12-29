@@ -1,3 +1,24 @@
+# LTX-2.3 エロ焼き込み版（10Eros v1.2）機械のレシピ。Best FaceID 追加版。
+# 2026-12-29: 画像から動画で顔が変わる対策として、候補1（固定0.85・
+# 二重固定やめる＝アプリ側）と候補11（Best FaceIDローラ＝この機械側）を
+# 合わせて実施する承認を受けて準備。土台は組み立て#8成功版
+# （ic-lora-fix/Dockerfile）で、既存部品は全部残す。追加は下記2点だけ。
+# - Best FaceID v1.0 ローラ: Best_FaceID_v1.0_LoRA.safetensors
+#   （2,466,643,384バイト、Alissonerdx/LTX-Best-Face-ID、rank128）。
+#   顔写真1枚を参考にして顔を保つ。配置は models/loras/。
+#   ダウンロード後に正確なバイト数と SHA-256 を照合し、違えば失敗させる。
+# - 専用部品 BFS Nodes: alisson-anjos/ComfyUI-BFSNodes をコミット固定で
+#   custom_nodes/ComfyUI-BFSNodes へ。使うノードは LTXIdentityTransfer。
+#   依存は requirements.txt（torch/numpy/Pillow/safetensors/librosa/
+#   opencv-python/scenedetect）＋ pyproject の transformers>=4.55.0 / scipy。
+#   opencv は既存の opencv-python-headless と競合しないよう入れ直さない
+#   （requirements.txt をそのまま入れると GUI版で上書きされるため除く）。
+# - 顔認識（insightface＋buffalo_l＋ArcFace projector 69,308,896バイト）は
+#   作者が「効果はわずか、Noneでよい」としているため入れない。
+#   アプリ側で projector は無効（disable）にする。実行時の自動
+#   ダウンロードを起こさないため。
+# 合計は既存約51.7GB＋約2.47GB＝約54.2GB。ディスク80GBに収まる。
+#
 # LTX-2.3 エロ焼き込み版（10Eros v1.2）で短い動画を修正する機械のレシピ。
 # Wan / MiniMax H3 / Qwen 画像の機械とは別物。そちらは触らない。
 # 2026-12-28 修正版: 組み立て #5 で LTXAddVideoICLoRAGuide が
@@ -67,6 +88,8 @@ ARG COMFYUI_VERSION=v0.43.1
 # 版が勝手に進んで壊れるのを防ぐ。
 ARG LTXVIDEO_COMMIT=ced6bad92b82f90028e1e1fd5a37527302550fc5
 ARG CONTROLNET_AUX_COMMIT=31f5a0558a8453ba1305d5fc10b4f75ed8f82b7c
+# BFS Nodes は 2026-12-27 時点の main 先頭で固定。
+ARG BFSNODES_COMMIT=e378febb96e93055d55dd383de349bab66fe0def
 RUN cd /comfyui && \
     git fetch --tags --depth 1 origin "refs/tags/${COMFYUI_VERSION}:refs/tags/${COMFYUI_VERSION}" && \
     git checkout "${COMFYUI_VERSION}" && \
@@ -75,11 +98,14 @@ RUN cd /comfyui && \
     git -C custom_nodes/ComfyUI-LTXVideo checkout "${LTXVIDEO_COMMIT}" && \
     git clone https://github.com/Fannovel16/comfyui_controlnet_aux.git custom_nodes/comfyui_controlnet_aux && \
     git -C custom_nodes/comfyui_controlnet_aux checkout "${CONTROLNET_AUX_COMMIT}" && \
+    git clone https://github.com/alisson-anjos/ComfyUI-BFSNodes.git custom_nodes/ComfyUI-BFSNodes && \
+    git -C custom_nodes/ComfyUI-BFSNodes checkout "${BFSNODES_COMMIT}" && \
     pip install --no-cache-dir \
         -r custom_nodes/ComfyUI-LTXVideo/requirements.txt \
         -r custom_nodes/comfyui_controlnet_aux/requirements.txt \
-        onnxruntime opencv-python-headless shapely && \
-    python3 -c "import cv2, yaml, onnxruntime, colour, matplotlib, skimage, shapely; print('extractor deps OK')"
+        onnxruntime opencv-python-headless shapely \
+        librosa scenedetect "transformers>=4.55.0" scipy && \
+    python3 -c "import cv2, yaml, onnxruntime, colour, matplotlib, skimage, shapely, librosa, scenedetect, transformers, scipy; print('extractor + BFS deps OK')"
 
 # 登録確認: grep ではなく、実際に ComfyUI を CPU で起動して
 # /object_info に必要ノードが全部あるか確認する。GPU なしで動く。
@@ -96,7 +122,7 @@ need = [
     "CannyEdgePreprocessor", "LoadMoGeModel", "MoGeInference",
     "MoGeRender", "LTXAVTextEncoderLoader", "LTXVAddGuide",
     "LTXVCropGuides", "EmptyLTXVLatentVideo", "LTXVConditioning",
-    "ManualSigmas",
+    "ManualSigmas", "LTXIdentityTransfer",
 ]
 proc = subprocess.Popen(
     [sys.executable, "main.py", "--cpu", "--disable-auto-launch",
@@ -128,13 +154,13 @@ missing = [n for n in need if n not in info]
 if missing:
     print(out[-8000:])
     sys.exit(f"missing nodes: {missing}")
-if "IMPORT FAILED" in out or "Failed to import" in out:
+if "IMPORT FAILED" in out or "Failed to import" in out or "Cannot import" in out:
     print(out[-8000:])
     sys.exit("node pack import failed during registration check")
 print("node registration OK:", ", ".join(need))
 PYEOF
 RUN cd /comfyui && \
-    rm -rf .git custom_nodes/ComfyUI-LTXVideo/.git custom_nodes/comfyui_controlnet_aux/.git && \
+    rm -rf .git custom_nodes/ComfyUI-LTXVideo/.git custom_nodes/comfyui_controlnet_aux/.git custom_nodes/ComfyUI-BFSNodes/.git && \
     find /comfyui -type d -name __pycache__ -prune -exec rm -rf {} + && \
     rm -rf /root/.cache /var/lib/apt/lists/* /tmp/* && \
     echo "ComfyUI ${COMFYUI_VERSION} / LTX-2.3 nodes registered OK"
@@ -171,6 +197,12 @@ RUN mkdir -p /comfyui/models/checkpoints /comfyui/models/text_encoders /comfyui/
     echo "edit anything bytes: $size" && \
     test "$size" -eq 2617380088 && \
     echo "29c03f00148e3d0651c4585aa873458934ccf163014b819e7aa960c5f460edc8  edit_anything_v1.1_r256.safetensors" | sha256sum -c - && \
+    wget -q -O Best_FaceID_v1.0_LoRA.safetensors \
+        https://huggingface.co/Alissonerdx/LTX-Best-Face-ID/resolve/main/Best_FaceID_v1.0_LoRA.safetensors && \
+    size=$(stat -c%s Best_FaceID_v1.0_LoRA.safetensors) && \
+    echo "best faceid bytes: $size" && \
+    test "$size" -eq 2466643384 && \
+    echo "7aaab2f1bff2af121e0751120ad16a3e443b4223a04b78c51740029d25f17994  Best_FaceID_v1.0_LoRA.safetensors" | sha256sum -c - && \
     mkdir -p /comfyui/models/geometry_estimation \
         /comfyui/custom_nodes/comfyui_controlnet_aux/ckpts/hr16/yolox-onnx \
         /comfyui/custom_nodes/comfyui_controlnet_aux/ckpts/hr16/DWPose-TorchScript-BatchSize5 && \
