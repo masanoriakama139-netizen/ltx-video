@@ -1,3 +1,10 @@
+# 2026-12-29 組み立て#9容量不足（No space left on device、34分19秒）の修正版。
+# 対策: (1) モデルを1ファイル1レイヤーに分割（失敗時のやり直し範囲と
+# 書き出し時のピークを下げる） (2) .git/__pycache__ の削除を、作った
+# RUNと同じレイヤー内で行う（別レイヤーで消しても容量は戻らないため）
+# (3) build.yml側でBuildxコンテナドライバ直接push＋追加削除。
+# 部品登録確認はそのまま維持。入れるものは変えていない。
+#
 # LTX-2.3 エロ焼き込み版（10Eros v1.2）機械のレシピ。Best FaceID 追加版。
 # 2026-12-29: 画像から動画で顔が変わる対策として、候補1（固定0.85・
 # 二重固定やめる＝アプリ側）と候補11（Best FaceIDローラ＝この機械側）を
@@ -104,8 +111,11 @@ RUN cd /comfyui && \
         -r custom_nodes/ComfyUI-LTXVideo/requirements.txt \
         -r custom_nodes/comfyui_controlnet_aux/requirements.txt \
         onnxruntime opencv-python-headless shapely \
-        librosa scenedetect "transformers>=4.55.0" scipy && \
-    python3 -c "import cv2, yaml, onnxruntime, colour, matplotlib, skimage, shapely, librosa, scenedetect, transformers, scipy; print('extractor + BFS deps OK')"
+                librosa scenedetect "transformers>=4.55.0" scipy && \
+    python3 -c "import cv2, yaml, onnxruntime, colour, matplotlib, skimage, shapely, librosa, scenedetect, transformers, scipy; print('extractor + BFS deps OK')" && \
+    rm -rf .git custom_nodes/ComfyUI-LTXVideo/.git custom_nodes/comfyui_controlnet_aux/.git custom_nodes/ComfyUI-BFSNodes/.git && \
+    find /comfyui -type d -name __pycache__ -prune -exec rm -rf {} + && \
+    rm -rf /root/.cache /var/lib/apt/lists/* /tmp/* && df -h /
 
 # 登録確認: grep ではなく、実際に ComfyUI を CPU で起動して
 # /object_info に必要ノードが全部あるか確認する。GPU なしで動く。
@@ -159,11 +169,8 @@ if "IMPORT FAILED" in out or "Failed to import" in out or "Cannot import" in out
     sys.exit("node pack import failed during registration check")
 print("node registration OK:", ", ".join(need))
 PYEOF
-RUN cd /comfyui && \
-    rm -rf .git custom_nodes/ComfyUI-LTXVideo/.git custom_nodes/comfyui_controlnet_aux/.git custom_nodes/ComfyUI-BFSNodes/.git && \
-    find /comfyui -type d -name __pycache__ -prune -exec rm -rf {} + && \
-    rm -rf /root/.cache /var/lib/apt/lists/* /tmp/* && \
-    echo "ComfyUI ${COMFYUI_VERSION} / LTX-2.3 nodes registered OK"
+RUN find /comfyui -type d -name __pycache__ -prune -exec rm -rf {} + && rm -rf /root/.cache /tmp/* && df -h /
+RUN echo "ComfyUI ${COMFYUI_VERSION} / LTX-2.3 nodes registered OK"
 
 # 本体と部品を焼き込む。匿名ダウンロード前提（トークンは使わない）。
 # 落とした後に大きさの範囲を照合し、途中で切れたら失敗させる。
@@ -173,37 +180,37 @@ RUN mkdir -p /comfyui/models/checkpoints /comfyui/models/text_encoders /comfyui/
         https://huggingface.co/TenStrip/LTX2.3-10Eros/resolve/main/10Eros_v1.2_fp8mixed_learned.safetensors && \
     size=$(stat -c%s 10Eros_v1.2_fp8mixed_learned.safetensors) && \
     echo "checkpoint bytes: $size" && \
-    test "$size" -gt 28000000000 && test "$size" -lt 40000000000 && \
-    cd /comfyui/models/text_encoders && \
+    test "$size" -gt 28000000000 && test "$size" -lt 40000000000
+RUN cd /comfyui/models/text_encoders && \
     wget -q -O gemma-3-12b-it-ablit-norms-biproj-fp8mixed.safetensors \
         https://huggingface.co/TenStrip/LTX2.3-10Eros/resolve/main/text_encoders/gemma-3-12b-it-ablit-norms-biproj-fp8mixed.safetensors && \
     size=$(stat -c%s gemma-3-12b-it-ablit-norms-biproj-fp8mixed.safetensors) && \
     echo "text encoder bytes: $size" && \
-    test "$size" -gt 10000000000 && test "$size" -lt 16000000000 && \
-    cd /comfyui/models/loras && \
+    test "$size" -gt 10000000000 && test "$size" -lt 16000000000
+RUN cd /comfyui/models/loras && \
     wget -q -O ltx-2.3-22b-distilled-lora-1.1_fro90_ceil72_condsafe.safetensors \
         https://huggingface.co/TenStrip/LTX2.3_Distilled_Lora_1.1_Experiments/resolve/main/ltx-2.3-22b-distilled-lora-1.1_fro90_ceil72_condsafe.safetensors && \
     size=$(stat -c%s ltx-2.3-22b-distilled-lora-1.1_fro90_ceil72_condsafe.safetensors) && \
     echo "distilled lora bytes: $size" && \
-    test "$size" -gt 300000000 && test "$size" -lt 1500000000 && \
-    wget -q -O ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors \
+    test "$size" -gt 300000000 && test "$size" -lt 1500000000
+RUN cd /comfyui/models/loras && wget -q -O ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors \
         https://huggingface.co/Lightricks/LTX-2.3-22b-IC-LoRA-Union-Control/resolve/main/ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors && \
     size=$(stat -c%s ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors) && \
     echo "ic-lora bytes: $size" && \
-    test "$size" -gt 300000000 && test "$size" -lt 1500000000 && \
-    wget -q -O edit_anything_v1.1_r256.safetensors \
+    test "$size" -gt 300000000 && test "$size" -lt 1500000000
+RUN cd /comfyui/models/loras && wget -q -O edit_anything_v1.1_r256.safetensors \
         https://huggingface.co/Alissonerdx/EditAnything/resolve/main/edit_anything_v1.1_r256.safetensors && \
     size=$(stat -c%s edit_anything_v1.1_r256.safetensors) && \
     echo "edit anything bytes: $size" && \
     test "$size" -eq 2617380088 && \
-    echo "29c03f00148e3d0651c4585aa873458934ccf163014b819e7aa960c5f460edc8  edit_anything_v1.1_r256.safetensors" | sha256sum -c - && \
-    wget -q -O Best_FaceID_v1.0_LoRA.safetensors \
+    echo "29c03f00148e3d0651c4585aa873458934ccf163014b819e7aa960c5f460edc8  edit_anything_v1.1_r256.safetensors" | sha256sum -c -
+RUN cd /comfyui/models/loras && wget -q -O Best_FaceID_v1.0_LoRA.safetensors \
         https://huggingface.co/Alissonerdx/LTX-Best-Face-ID/resolve/main/Best_FaceID_v1.0_LoRA.safetensors && \
     size=$(stat -c%s Best_FaceID_v1.0_LoRA.safetensors) && \
     echo "best faceid bytes: $size" && \
     test "$size" -eq 2466643384 && \
-    echo "7aaab2f1bff2af121e0751120ad16a3e443b4223a04b78c51740029d25f17994  Best_FaceID_v1.0_LoRA.safetensors" | sha256sum -c - && \
-    mkdir -p /comfyui/models/geometry_estimation \
+    echo "7aaab2f1bff2af121e0751120ad16a3e443b4223a04b78c51740029d25f17994  Best_FaceID_v1.0_LoRA.safetensors" | sha256sum -c -
+RUN mkdir -p /comfyui/models/geometry_estimation \
         /comfyui/custom_nodes/comfyui_controlnet_aux/ckpts/hr16/yolox-onnx \
         /comfyui/custom_nodes/comfyui_controlnet_aux/ckpts/hr16/DWPose-TorchScript-BatchSize5 && \
     cd /comfyui/models/geometry_estimation && \
@@ -212,15 +219,15 @@ RUN mkdir -p /comfyui/models/checkpoints /comfyui/models/text_encoders /comfyui/
     size=$(stat -c%s moge_2_vitl_normal_fp16.safetensors) && \
     echo "moge bytes: $size" && \
     test "$size" -eq 661859924 && \
-    echo "cb1a692d03235671e959e81360d7b4d9f44aefadb1f852d6ca6aa17799d5e31f  moge_2_vitl_normal_fp16.safetensors" | sha256sum -c - && \
-    cd /comfyui/custom_nodes/comfyui_controlnet_aux/ckpts/hr16/yolox-onnx && \
+    echo "cb1a692d03235671e959e81360d7b4d9f44aefadb1f852d6ca6aa17799d5e31f  moge_2_vitl_normal_fp16.safetensors" | sha256sum -c -
+RUN cd /comfyui/custom_nodes/comfyui_controlnet_aux/ckpts/hr16/yolox-onnx && \
     wget -q -O yolox_l.torchscript.pt \
         https://huggingface.co/hr16/yolox-onnx/resolve/main/yolox_l.torchscript.pt && \
     size=$(stat -c%s yolox_l.torchscript.pt) && \
     echo "yolox bytes: $size" && \
     test "$size" -eq 217697649 && \
-    echo "80bc14b13c260c24b3014cd42c02994bf52296ab8fa2d80a60b6afe08c93ef42  yolox_l.torchscript.pt" | sha256sum -c - && \
-    cd /comfyui/custom_nodes/comfyui_controlnet_aux/ckpts/hr16/DWPose-TorchScript-BatchSize5 && \
+    echo "80bc14b13c260c24b3014cd42c02994bf52296ab8fa2d80a60b6afe08c93ef42  yolox_l.torchscript.pt" | sha256sum -c -
+RUN cd /comfyui/custom_nodes/comfyui_controlnet_aux/ckpts/hr16/DWPose-TorchScript-BatchSize5 && \
     wget -q -O dw-ll_ucoco_384_bs5.torchscript.pt \
         https://huggingface.co/hr16/DWPose-TorchScript-BatchSize5/resolve/main/dw-ll_ucoco_384_bs5.torchscript.pt && \
     size=$(stat -c%s dw-ll_ucoco_384_bs5.torchscript.pt) && \
