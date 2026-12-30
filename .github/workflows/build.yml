@@ -1,3 +1,11 @@
+# 2026-12-30 組み立て#13容量不足（36分）の修正版。#9対策に加えて:
+# - ランナーの削除範囲をさらに広げる（Rust/Cargo、CodeQL、イメージ生成用
+#   フォルダ等。Docker組み立てには不要なものだけ）
+# - BuildKitの同時実行を1に絞る（層の圧縮・送信を並行させず、
+#   一時容量のピークを下げる。少し遅くなる可能性がある）
+# 本命はDockerfile側（Edit Anythingを外して#11成功時より小さくする）。
+# このbuild.ymlは余裕を足すためのもので、単独では成功を保証しない。
+#
 # 2026-12-29 組み立て#9容量不足の修正版。
 # 対策: 追加削除＋Buildxコンテナドライバで直接push
 # （dockerドライバだと完成イメージをローカルにも保持して二重に容量を使う）。
@@ -65,6 +73,36 @@ jobs:
             /usr/lib/llvm* \
             /usr/share/az* \
             /home/runner/.cache \
+            /home/runner/.cargo \
+            /home/runner/.rustup \
+            /usr/local/rustup \
+            /usr/local/cargo \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/lib/codeql* \
+            /imagegeneration \
+            /usr/share/sbt \
+            /usr/share/apache-maven* \
+            /usr/local/share/dotnet \
+            /opt/java \
+            /usr/lib/dotnet \
+            /home/runner/.dotnet \
+            /home/runner/.nuget \
+            /usr/local/julia* \
+            /opt/julia* \
+            /usr/share/R \
+            /usr/local/lib/R \
+            /opt/R \
+            /usr/share/php* \
+            /etc/php \
+            /usr/lib/php \
+            /var/lib/gems \
+            /usr/local/lib/ruby \
+            /opt/ruby* \
+            /home/runner/.rbenv \
+            /home/runner/.pyenv \
+            /home/runner/.nvm \
+            /usr/local/n \
+            /opt/node* \
             || true
           docker system prune -af --volumes || true
           sudo journalctl --vacuum-size=1M || true
@@ -77,6 +115,10 @@ jobs:
         uses: docker/setup-buildx-action@v3
         with:
           driver: docker-container
+          # 層の処理を並行させず、一時容量のピークを下げる（#13対策）。
+          config-inline: |
+            [worker.oci]
+              max-parallelism = 1
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
