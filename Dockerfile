@@ -1,3 +1,29 @@
+# 2026-12-30 品質ローラ追加版。土台は組み立て#11成功版
+# （best-faceid/fix/Dockerfile）で、既存部品は全部残す。
+# マサ承認「ローラを入れたら（高くならない形で）やってみて」。
+# ステップ・解像度・長さは変えないため、1本あたり金額は今と同じ
+# 見込み（10秒・768x1344で約8〜10円、ローラ読み込み数秒は未実測）。
+# 追加は品質ローラ4ファイル（合計2,349,076,392バイト）だけ:
+# - Crisp Enhance: LTX2.3_Crisp_Enhance.safetensors（705,198,392バイト）
+#   vrgamedevgirl作 LTX 2.3 - Enhancers。細部・シャープさ・コントラスト。
+#   配布はCivitai原作の写し EllaPriest45/LTX2.3（匿名ダウンロード可）。
+#   強さ目安0.5〜1.0、標準0.6〜0.7。強すぎると肌が荒れる。
+# - Soft Enhance: LTX2.3_Soft_Enhance.safetensors（352,679,864バイト）
+#   同じ作者の対。自然な細部回復、強いコントラストを和らげる。
+#   Crispと併用可（作者明記）。強さ目安0.3〜0.8、併用時0.4前後。
+# - OmniNFT RL: LTX-2.3-OmniNFT-RL-Lora_bf16.safetensors
+#   （616,948,520バイト）zghhui/OmniNFT のLTX-2.3版を
+#   Kijai/LTX2.3_comfy がComfyUI形式・bf16に変換したもの。
+#   動きと音の一致・時間方向の安定。Kijai指定で強さ2.0が原設定相当。
+# - Better Motion: mvmt_lora_v2_600.safetensors（674,249,616バイト）
+#   AdaptiveVision作（Civitai原作、写し Alex995647/loras-ltxv-2.3）。
+#   動きの滑らかさ。作者の推奨強さ公表なし、0.8前後から試す想定。
+# どれもLTX-2.3 22B用通常ローラで専用ノード不要（LoraLoaderModelOnly）。
+# 10Eros v1.2＋蒸留condsafe＋Best FaceIDとの組み合わせ実績は未確認。
+# 合計は既存約54.2GB＋約2.35GB＝約56.5GB。ディスク80GBに収まる。
+# 組み立て容量対策（1ファイル1レイヤー、直接pushのbuild.yml）は維持。
+# ダウンロード後に正確なバイト数とSHA-256を照合し、違えば失敗させる。
+#
 # 2026-12-29 組み立て#9容量不足（No space left on device、34分19秒）の修正版。
 # 対策: (1) モデルを1ファイル1レイヤーに分割（失敗時のやり直し範囲と
 # 書き出し時のピークを下げる） (2) .git/__pycache__ の削除を、作った
@@ -132,7 +158,7 @@ need = [
     "CannyEdgePreprocessor", "LoadMoGeModel", "MoGeInference",
     "MoGeRender", "LTXAVTextEncoderLoader", "LTXVAddGuide",
     "LTXVCropGuides", "EmptyLTXVLatentVideo", "LTXVConditioning",
-    "ManualSigmas", "LTXIdentityTransfer",
+    "ManualSigmas", "LTXIdentityTransfer", "LoraLoaderModelOnly",
 ]
 proc = subprocess.Popen(
     [sys.executable, "main.py", "--cpu", "--disable-auto-launch",
@@ -235,3 +261,30 @@ RUN cd /comfyui/custom_nodes/comfyui_controlnet_aux/ckpts/hr16/DWPose-TorchScrip
     test "$size" -eq 135059124 && \
     echo "d86a0b2b59fddc0901a7076e9f59c9f8602602133ed72511c693fd11eea23d91  dw-ll_ucoco_384_bs5.torchscript.pt" | sha256sum -c - && \
     ls -lh /comfyui/models/checkpoints /comfyui/models/text_encoders /comfyui/models/loras /comfyui/models/geometry_estimation
+
+# 品質ローラ（2026-12-30追加）。1ファイル1レイヤーで容量ピークを抑える。
+RUN cd /comfyui/models/loras && wget -q -O LTX2.3_Crisp_Enhance.safetensors \
+        https://huggingface.co/EllaPriest45/LTX2.3/resolve/main/LTX2.3_Crisp_Enhance.safetensors && \
+    size=$(stat -c%s LTX2.3_Crisp_Enhance.safetensors) && \
+    echo "crisp enhance bytes: $size" && \
+    test "$size" -eq 705198392 && \
+    echo "f7d05b694b7b20df008f0b10ebc657de994dafc0597e1d31aa926e287e948b52  LTX2.3_Crisp_Enhance.safetensors" | sha256sum -c -
+RUN cd /comfyui/models/loras && wget -q -O LTX2.3_Soft_Enhance.safetensors \
+        https://huggingface.co/EllaPriest45/LTX2.3/resolve/main/LTX2.3_Soft_Enhance.safetensors && \
+    size=$(stat -c%s LTX2.3_Soft_Enhance.safetensors) && \
+    echo "soft enhance bytes: $size" && \
+    test "$size" -eq 352679864 && \
+    echo "bb49a83ee76af3605356668861d97dda52f7df05ada8663173068583ebf396f2  LTX2.3_Soft_Enhance.safetensors" | sha256sum -c -
+RUN cd /comfyui/models/loras && wget -q -O LTX-2.3-OmniNFT-RL-Lora_bf16.safetensors \
+        https://huggingface.co/Kijai/LTX2.3_comfy/resolve/main/loras/LTX-2.3-OmniNFT-RL-Lora_bf16.safetensors && \
+    size=$(stat -c%s LTX-2.3-OmniNFT-RL-Lora_bf16.safetensors) && \
+    echo "omninft bytes: $size" && \
+    test "$size" -eq 616948520 && \
+    echo "4f2ceaffd0c51efd4c8e33f3a24421b3efdfad3386b0546ce7c54db4b5859005  LTX-2.3-OmniNFT-RL-Lora_bf16.safetensors" | sha256sum -c -
+RUN cd /comfyui/models/loras && wget -q -O mvmt_lora_v2_600.safetensors \
+        https://huggingface.co/Alex995647/loras-ltxv-2.3/resolve/main/better-motion-ltx-minimax-h3/mvmt_lora_v2_600.safetensors && \
+    size=$(stat -c%s mvmt_lora_v2_600.safetensors) && \
+    echo "better motion bytes: $size" && \
+    test "$size" -eq 674249616 && \
+    echo "bddb008a0b2013d41fd04a9db436f3c3490d88251a0cf637ad1717291f57810e  mvmt_lora_v2_600.safetensors" | sha256sum -c - && \
+    ls -lh /comfyui/models/loras
