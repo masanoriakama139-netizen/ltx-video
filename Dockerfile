@@ -1,3 +1,6 @@
+# 2026-12-30 組み立て#12失敗の修正: 品質ローラ4つのSHA-256が全部間違っていた
+# （大きさは正しい）。配布元Hugging Face APIで再確認した正しい値に直した。
+# Crisp 02052937..., Soft 47681fb3..., OmniNFT 204b491f..., BetterMotion 3cd5aeef...
 # 2026-12-30 品質ローラ追加版。土台は組み立て#11成功版
 # （best-faceid/fix/Dockerfile）で、既存部品は全部残す。
 # マサ承認「ローラを入れたら（高くならない形で）やってみて」。
@@ -268,23 +271,23 @@ RUN cd /comfyui/models/loras && wget -q -O LTX2.3_Crisp_Enhance.safetensors \
     size=$(stat -c%s LTX2.3_Crisp_Enhance.safetensors) && \
     echo "crisp enhance bytes: $size" && \
     test "$size" -eq 705198392 && \
-    echo "f7d05b694b7b20df008f0b10ebc657de994dafc0597e1d31aa926e287e948b52  LTX2.3_Crisp_Enhance.safetensors" | sha256sum -c -
+    echo "020529377ce07b1235d8050505dd38adc3bc9dc49a191f318a7ccf3921354053  LTX2.3_Crisp_Enhance.safetensors" | sha256sum -c -
 RUN cd /comfyui/models/loras && wget -q -O LTX2.3_Soft_Enhance.safetensors \
         https://huggingface.co/EllaPriest45/LTX2.3/resolve/main/LTX2.3_Soft_Enhance.safetensors && \
     size=$(stat -c%s LTX2.3_Soft_Enhance.safetensors) && \
     echo "soft enhance bytes: $size" && \
     test "$size" -eq 352679864 && \
-    echo "bb49a83ee76af3605356668861d97dda52f7df05ada8663173068583ebf396f2  LTX2.3_Soft_Enhance.safetensors" | sha256sum -c -
+    echo "47681fb3c11a90d95f826838400c69d5dfe210721ea277cc7872f7c98903d12a  LTX2.3_Soft_Enhance.safetensors" | sha256sum -c -
 RUN cd /comfyui/models/loras && wget -q -O LTX-2.3-OmniNFT-RL-Lora_bf16.safetensors \
         https://huggingface.co/Kijai/LTX2.3_comfy/resolve/main/loras/LTX-2.3-OmniNFT-RL-Lora_bf16.safetensors && \
     size=$(stat -c%s LTX-2.3-OmniNFT-RL-Lora_bf16.safetensors) && \
     echo "omninft bytes: $size" && \
     test "$size" -eq 616948520 && \
-    echo "4f2ceaffd0c51efd4c8e33f3a24421b3efdfad3386b0546ce7c54db4b5859005  LTX-2.3-OmniNFT-RL-Lora_bf16.safetensors" | sha256sum -c -
+    echo "204b491f76da5c7ef0998dee636b4db695a00d28729ebccfda8dfdc3c37df63c  LTX-2.3-OmniNFT-RL-Lora_bf16.safetensors" | sha256sum -c -
 RUN cd /comfyui/models/loras && wget -q -O mvmt_lora_v2_600.safetensors \
         https://huggingface.co/Alex995647/loras-ltxv-2.3/resolve/main/better-motion-ltx-minimax-h3/mvmt_lora_v2_600.safetensors && \
     size=$(stat -c%s mvmt_lora_v2_600.safetensors) && \
     echo "better motion bytes: $size" && \
     test "$size" -eq 674249616 && \
-    echo "bddb008a0b2013d41fd04a9db436f3c3490d88251a0cf637ad1717291f57810e  mvmt_lora_v2_600.safetensors" | sha256sum -c - && \
+    echo "3cd5aeeff4e079510527650af4c45c1ec8a51495996de34c8d155fe35b6ed6a5  mvmt_lora_v2_600.safetensors" | sha256sum -c - && \
     ls -lh /comfyui/models/loras
