@@ -1,3 +1,22 @@
+# 2026-12-30 組み立て#13失敗（No space left on device、36分）の修正版。
+# 原因: 品質ローラ4つ（2,349,076,392バイト）を足して合計約56.5GBになり、
+# 組み立て場所（GitHubランナー）の空きを超えた。#11成功時は約54.2GB。
+# 対策（おすすめ）: 今のアプリで使っていない Edit Anything
+# （edit_anything_v1.1_r256.safetensors、2,617,380,088バイト）を外す。
+# 品質ローラ追加分より大きいので、合計は約53.9GBとなり、成功した
+# #11（約54.2GB）より下がる。動画修正は今IC-LoRA方式で、Edit Anythingは
+# アプリで重ねていないため、今の使い方は壊れない。失うのは「組み立て直し
+# なしでEdit Anything方式に戻す」予備だけ。戻すときはこのRUNを復活させて
+# 再組み立てする（その場合は別の容量対策が要る）。
+# あわせて小さい容量対策も入れた:
+# - pip install --no-compile（__pycache__を作らない）
+# - 登録確認の後の __pycache__ 削除を同じRUNの中で行う
+#   （別RUNで消しても前のレイヤーに残って容量は戻らないため）
+# 既存部品（本体・指示読み・蒸留・IC-LoRA・取り出し部品・Best FaceID・
+# 品質ローラ4つ）と部品登録確認は全部維持。外すのはEdit Anythingだけ。
+# build.yml側の追加削除（fix2/.github/workflows/build.yml）と合わせると
+# さらに余裕が出るが、このDockerfileだけでも#11より小さい。
+#
 # 2026-12-30 組み立て#12失敗の修正: 品質ローラ4つのSHA-256が全部間違っていた
 # （大きさは正しい）。配布元Hugging Face APIで再確認した正しい値に直した。
 # Crisp 02052937..., Soft 47681fb3..., OmniNFT 204b491f..., BetterMotion 3cd5aeef...
@@ -23,7 +42,8 @@
 #   動きの滑らかさ。作者の推奨強さ公表なし、0.8前後から試す想定。
 # どれもLTX-2.3 22B用通常ローラで専用ノード不要（LoraLoaderModelOnly）。
 # 10Eros v1.2＋蒸留condsafe＋Best FaceIDとの組み合わせ実績は未確認。
-# 合計は既存約54.2GB＋約2.35GB＝約56.5GB。ディスク80GBに収まる。
+# 合計は既存約54.2GB＋約2.35GB＝約56.5GBだったが、#13で容量不足に
+# なったためEdit Anythingを外し、約53.9GBにした（先頭の説明）。
 # 組み立て容量対策（1ファイル1レイヤー、直接pushのbuild.yml）は維持。
 # ダウンロード後に正確なバイト数とSHA-256を照合し、違えば失敗させる。
 #
@@ -68,8 +88,8 @@
 # 元動画から姿勢・輪郭・奥行きだけを取り出して動きを写し、見た目は
 # 指示どおり 10Eros v1.2 で作り直す。edit-anything/Dockerfile との差分は
 # この見出し、ノード追加の RUN、最後の取り出し部品ダウンロードの3か所。
-# Edit Anything は残す（アプリでは重ねない。短く切っての確認や戻し用に、
-# 組み立て直しなしで使える状態を保つ。容量は下記のとおり収まる）。
+# Edit Anything は当時残していたが、2026-12-30の#13容量不足で外した
+# （先頭の説明）。以下の入れるもの一覧は当時の記録。
 #
 # 入れるもの（合計約51.7GB）:
 # - 本体: 10Eros_v1.2_fp8mixed_learned.safetensors（約34GB、VAE込みの全部入り）
@@ -129,21 +149,21 @@ ARG BFSNODES_COMMIT=e378febb96e93055d55dd383de349bab66fe0def
 RUN cd /comfyui && \
     git fetch --tags --depth 1 origin "refs/tags/${COMFYUI_VERSION}:refs/tags/${COMFYUI_VERSION}" && \
     git checkout "${COMFYUI_VERSION}" && \
-    pip install --no-cache-dir -r requirements.txt && \
+    pip install --no-cache-dir --no-compile -r requirements.txt && \
     git clone https://github.com/Lightricks/ComfyUI-LTXVideo.git custom_nodes/ComfyUI-LTXVideo && \
     git -C custom_nodes/ComfyUI-LTXVideo checkout "${LTXVIDEO_COMMIT}" && \
     git clone https://github.com/Fannovel16/comfyui_controlnet_aux.git custom_nodes/comfyui_controlnet_aux && \
     git -C custom_nodes/comfyui_controlnet_aux checkout "${CONTROLNET_AUX_COMMIT}" && \
     git clone https://github.com/alisson-anjos/ComfyUI-BFSNodes.git custom_nodes/ComfyUI-BFSNodes && \
     git -C custom_nodes/ComfyUI-BFSNodes checkout "${BFSNODES_COMMIT}" && \
-    pip install --no-cache-dir \
+    pip install --no-cache-dir --no-compile \
         -r custom_nodes/ComfyUI-LTXVideo/requirements.txt \
         -r custom_nodes/comfyui_controlnet_aux/requirements.txt \
         onnxruntime opencv-python-headless shapely \
                 librosa scenedetect "transformers>=4.55.0" scipy && \
     python3 -c "import cv2, yaml, onnxruntime, colour, matplotlib, skimage, shapely, librosa, scenedetect, transformers, scipy; print('extractor + BFS deps OK')" && \
     rm -rf .git custom_nodes/ComfyUI-LTXVideo/.git custom_nodes/comfyui_controlnet_aux/.git custom_nodes/ComfyUI-BFSNodes/.git && \
-    find /comfyui -type d -name __pycache__ -prune -exec rm -rf {} + && \
+    find /comfyui /usr/local/lib -type d -name __pycache__ -prune -exec rm -rf {} + && \
     rm -rf /root/.cache /var/lib/apt/lists/* /tmp/* && df -h /
 
 # 登録確認: grep ではなく、実際に ComfyUI を CPU で起動して
@@ -152,7 +172,7 @@ RUN cd /comfyui && \
 # LTXVideo ノード集は __init__.py が hdr_nodes（colour 必須）等を
 # 一括 import するため、依存が1つ欠けると集ごと無効になる。
 # comfyui_controlnet_aux はノードごとに読み込むため、DW/Canny だけ確認する。
-RUN cd /comfyui && python3 - <<'PYEOF'
+RUN cd /comfyui && python3 - <<'PYEOF' && find /comfyui /usr/local/lib -type d -name __pycache__ -prune -exec rm -rf {} + && rm -rf /root/.cache /tmp/* && df -h /
 import json, subprocess, sys, time, urllib.request
 
 need = [
@@ -198,8 +218,6 @@ if "IMPORT FAILED" in out or "Failed to import" in out or "Cannot import" in out
     sys.exit("node pack import failed during registration check")
 print("node registration OK:", ", ".join(need))
 PYEOF
-RUN find /comfyui -type d -name __pycache__ -prune -exec rm -rf {} + && rm -rf /root/.cache /tmp/* && df -h /
-RUN echo "ComfyUI ${COMFYUI_VERSION} / LTX-2.3 nodes registered OK"
 
 # 本体と部品を焼き込む。匿名ダウンロード前提（トークンは使わない）。
 # 落とした後に大きさの範囲を照合し、途中で切れたら失敗させる。
@@ -227,12 +245,8 @@ RUN cd /comfyui/models/loras && wget -q -O ltx-2.3-22b-ic-lora-union-control-ref
     size=$(stat -c%s ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors) && \
     echo "ic-lora bytes: $size" && \
     test "$size" -gt 300000000 && test "$size" -lt 1500000000
-RUN cd /comfyui/models/loras && wget -q -O edit_anything_v1.1_r256.safetensors \
-        https://huggingface.co/Alissonerdx/EditAnything/resolve/main/edit_anything_v1.1_r256.safetensors && \
-    size=$(stat -c%s edit_anything_v1.1_r256.safetensors) && \
-    echo "edit anything bytes: $size" && \
-    test "$size" -eq 2617380088 && \
-    echo "29c03f00148e3d0651c4585aa873458934ccf163014b819e7aa960c5f460edc8  edit_anything_v1.1_r256.safetensors" | sha256sum -c -
+# Edit Anything（2,617,380,088バイト）は組み立て#13容量不足のため外した。
+# 今のアプリ（IC-LoRA方式）では使っていない。詳細は先頭の説明。
 RUN cd /comfyui/models/loras && wget -q -O Best_FaceID_v1.0_LoRA.safetensors \
         https://huggingface.co/Alissonerdx/LTX-Best-Face-ID/resolve/main/Best_FaceID_v1.0_LoRA.safetensors && \
     size=$(stat -c%s Best_FaceID_v1.0_LoRA.safetensors) && \
